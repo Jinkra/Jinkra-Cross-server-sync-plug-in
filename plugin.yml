@@ -1,0 +1,24 @@
+name: Jinkra-ServiceSyncEnhanced
+main: com.Jinkra.ServerSync.ServerSync
+version: 2.0.0
+description: Enhanced Cross-Server Synchronization Plugin
+author: Jinkra
+load: POSTWORLD
+
+softdepend: [Multiverse-Core, Multiworld, Vault, PlayerPoints]
+
+commands:
+  servicesync:
+    description: ServiceSync 主命令
+    aliases: [ss]
+    usage: /servicesync help
+
+permissions:
+  ServiceSync.*:
+    description: 所有 ServiceSync 权限
+    children:
+      ServiceSync.admin: true
+    default: op
+  ServiceSync.admin:
+    description: ServiceSync 管理员权限
+    default: op

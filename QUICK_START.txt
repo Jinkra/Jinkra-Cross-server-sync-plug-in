@@ -1,0 +1,113 @@
+╔════════════════════════════════════════════════════════════════╗
+║       Jinkra-ServiceSyncEnhanced v2.0.0 - 快速开始指南         ║
+║                  开发者: Jinkra                                 ║
+╚════════════════════════════════════════════════════════════════╝
+
+【快速编译】
+
+Windows 用户:
+  1. 双击运行 compile.bat
+  2. 或在命令行执行: compile.bat
+  3. 编译完成后检查 dist\ 目录
+
+Linux/macOS 用户:
+  1. 运行: chmod +x compile.sh && ./compile.sh
+  2. 编译完成后检查 dist/ 目录
+
+Maven 用户 (推荐):
+  1. 确保已安装 Maven 3.6+
+  2. 运行: mvn clean package
+  3. 检查 target/ 目录
+
+【部署到服务器】
+
+1. 将生成的 JAR 文件复制到服务器 plugins/ 目录
+   文件名: Jinkra-ServiceSyncEnhanced-2.0.0.jar
+
+2. 重启服务器
+
+3. 编辑配置文件
+   路径: plugins/Jinkra-ServiceSyncEnhanced/config.yml
+
+4. 配置数据库和备份选项
+
+5. 重启服务器应用配置
+
+【主要命令】
+
+/servicesync help           - 显示帮助
+/servicesync backup [名]    - 创建备份
+/servicesync backups       - 列出备份
+/servicesync restore <名>  - 恢复备份
+/servicesync sync          - 手动同步
+/servicesync status        - 查看状态
+
+【文档】
+
+README.md     - 详细功能说明
+BUILD.md      - 构建指南
+DELIVERY.md   - 项目交付文档
+config.yml    - 配置文件模板
+
+【需要帮助？】
+
+1. 查看 README.md 了解功能
+2. 检查服务器日志: logs/latest.log
+3. 确保数据库连接正确
+
+【新增功能】
+
+✨ MySQL/SQLite/MongoDB 数据库支持
+✨ 自动备份和恢复系统
+✨ 完整的审计日志
+✨ 增强的命令系统
+✨ 改进的代码架构
+
+
+【快速测试】
+
+1. 编译插件
+2. 将 JAR 放到本地测试服务器
+3. 运行: /servicesync status
+4. 运行: /servicesync backup test
+5. 查看 plugins/ServerSync/backups/
+
+【问题排查】
+
+❌ "找不到 Bukkit 类"
+   → 需要下载 Spigot API 到 lib/ 目录
+
+❌ "编译失败"
+   → 检查 Java 版本: java -version
+   → 确保使用 UTF-8 编码
+
+❌ "数据库连接错误"
+   → 检查 config.yml 中的数据库配置
+   → 确认数据库服务正在运行
+
+【项目结构】
+
+src/com/Jinkra/ServerSync/
+├── ServerSync.java (主类)
+├── Database/ (数据库管理)
+├── Backup/ (备份系统)
+├── Command/ (命令处理)
+├── Listener/ (事件监听)
+└── Bungee/ (跨服通信)
+
+【支持的数据库】
+
+✓ SQLite (默认, 无需配置)
+✓ MySQL (需要配置)
+✓ MongoDB (需要驱动库)
+
+【许可证】
+
+本项目由 Jinkra 开发。
+
+════════════════════════════════════════════════════════════════
+
+现在就开始吧! 🚀
+
+需要更详细的信息? 查看 README.md
+════════════════════════════════════════════════════════════════

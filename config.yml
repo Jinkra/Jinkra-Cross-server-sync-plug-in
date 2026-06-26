@@ -1,0 +1,51 @@
+# ServerSync 增强版配置文件
+# 开发者: Jinkra
+# 版本: 2.0.0
+
+# 数据库配置
+database:
+  # 数据库类型: mysql, sqlite, mongodb
+  type: sqlite
+
+  # MySQL 配置 (当 type 为 mysql 时)
+  host: localhost
+  port: 3306
+  name: serversync
+  user: root
+  password: ""
+
+# 备份配置
+backup:
+  # 是否启用自动备份
+  enabled: true
+
+  # 备份间隔 (分钟)
+  interval: 60
+
+  # 保留最多备份数量
+  max-backups: 10
+
+  # 是否记录备份到数据库
+  log-to-database: true
+
+# 跨服同步配置
+sync:
+  # 是否启用 Bungee 跨服同步
+  enabled: true
+
+  # 同步间隔 (秒)
+  interval: 30
+
+  # Bungee 服务器加密密钥
+  encryption-key: "change-me-in-production"
+
+# 日志配置
+logging:
+  # 日志级别: FINE, INFO, WARNING, SEVERE
+  level: INFO
+
+  # 是否记录所有玩家操作
+  log-player-actions: true
+
+# 版本信息 (不要修改)
+version: 2.0.0
