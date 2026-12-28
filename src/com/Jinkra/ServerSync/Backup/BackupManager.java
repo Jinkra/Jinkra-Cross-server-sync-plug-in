@@ -1,227 +1,251 @@
 package com.Jinkra.ServerSync.Backup;
 
-import org.bukkit.plugin.java.JavaPlugin;
-import java.io.*;
-import java.nio.file.*;
+import com.Jinkra.ServerSync.ServerSync;
+import org.bukkit.Bukkit;
+import org.bukkit.scheduler.BukkitTask;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.sql.Connection;
 import java.text.SimpleDateFormat;
-import java.util.*;
-import java.util.zip.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 
 /**
- * 备份管理器 - 自动备份和恢复玩家数据
+ * 备份与恢复。备份是数据库里全部玩家数据的一份导出，每名玩家一个 zip 条目。
  */
 public class BackupManager {
 
-    private JavaPlugin plugin;
-    private File backupDir;
-    private int backupInterval; // 分钟
-    private int maxBackups;
-    private Timer backupTimer;
+    private static final String AUTO = "auto-";
 
-    public BackupManager(JavaPlugin plugin) throws Exception {
+    private final ServerSync plugin;
+    private final Path folder;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(task -> new Thread(task, "ServiceSync-Backup"));
+    private BukkitTask timer;
+
+    public interface Callback {
+        /** 在主线程调用，成功时 error 为 null */
+        void done(String result, Exception error);
+    }
+
+    public BackupManager(ServerSync plugin) {
         this.plugin = plugin;
-        backupDir = new File(plugin.getDataFolder(), "backups");
-        if (!backupDir.exists()) {
-            backupDir.mkdirs();
-        }
+        this.folder = plugin.getDataFolder().toPath().resolve("backups");
+    }
 
-        backupInterval = plugin.getConfig().getInt("backup.interval", 60); // 默认60分钟
-        maxBackups = plugin.getConfig().getInt("backup.max-backups", 10);
-
-        if (plugin.getConfig().getBoolean("backup.enabled", true)) {
-            startAutoBackup();
+    public void startTimer() {
+        if (timer != null) {
+            timer.cancel();
+            timer = null;
         }
+        if (!plugin.getConfig().getBoolean("backup.enabled", true)) {
+            return;
+        }
+        long interval = Math.max(1, plugin.getConfig().getInt("backup.interval", 60)) * 60L * 20L;
+        timer = Bukkit.getScheduler().runTaskTimer(plugin, () -> create(AUTO + timestamp(), (name, error) -> {
+            if (error == null) {
+                plugin.getLogger().info("自动备份完成: " + name);
+                clean();
+            } else {
+                plugin.getLogger().log(Level.SEVERE, "自动备份失败", error);
+            }
+        }), interval, interval);
+    }
+
+    /** 先保存本服在线玩家，再导出数据库。 */
+    public void create(String name, Callback callback) {
+        plugin.getSyncManager().saveAll();
+        plugin.getSyncManager().afterPendingWrites(() -> worker.execute(() -> {
+            try {
+                export(name);
+                finish(callback, name, null);
+            } catch (Exception e) {
+                finish(callback, null, e);
+            }
+        }));
     }
 
     /**
-     * 启动自动备份任务
+     * 恢复备份。执行前自动再备份一次当前数据。
+     *
+     * @param player 玩家名或 UUID，null 表示备份里的全部玩家
      */
-    private void startAutoBackup() {
-        backupTimer = new Timer("Jinkra-ServiceSyncEnhanced-Backup-Timer");
-        backupTimer.scheduleAtFixedRate(new TimerTask() {
-            @Override
-            public void run() {
-                try {
-                    createBackup("auto-" + System.currentTimeMillis());
-                } catch (Exception e) {
-                    plugin.getLogger().warning("自动备份失败: " + e.getMessage());
+    public void restore(String name, String player, Callback callback) {
+        plugin.getSyncManager().saveAll();
+        plugin.getSyncManager().afterPendingWrites(() -> worker.execute(() -> {
+            try {
+                Path file = file(name);
+                if (!Files.isRegularFile(file)) {
+                    throw new FileNotFoundException("没有名为 " + name + " 的备份");
                 }
-            }
-        }, backupInterval * 60 * 1000L, backupInterval * 60 * 1000L);
-
-        plugin.getLogger().info("自动备份任务已启动 (间隔: " + backupInterval + " 分钟)");
-    }
-
-    /**
-     * 创建备份
-     */
-    public String createBackup(String backupName) throws Exception {
-        if (backupName == null || backupName.isEmpty()) {
-            backupName = "backup-" + System.currentTimeMillis();
-        }
-
-        File backupFile = new File(backupDir, backupName + ".zip");
-        File dataFolder = plugin.getDataFolder();
-
-        plugin.getLogger().info("开始备份: " + backupName);
-
-        // 压缩数据文件夹
-        zipDirectory(dataFolder, backupFile);
-
-        // 清理过多的备份
-        cleanOldBackups();
-
-        plugin.getLogger().info("备份完成: " + backupFile.getAbsolutePath() + " (" + formatFileSize(backupFile.length()) + ")");
-
-        // 记录备份到数据库
-        try {
-            if (plugin.getName().equals("Jinkra-ServiceSyncEnhanced") && plugin.getConfig().getBoolean("backup.log-to-database", true)) {
-                // 后续通过反射或接口调用数据库记录
-            }
-        } catch (Exception e) {
-            plugin.getLogger().warning("无法记录备份到数据库: " + e.getMessage());
-        }
-
-        return backupFile.getAbsolutePath();
-    }
-
-    /**
-     * 恢复备份
-     */
-    public void restoreBackup(String backupName) throws Exception {
-        File backupFile = new File(backupDir, backupName + ".zip");
-
-        if (!backupFile.exists()) {
-            throw new FileNotFoundException("备份文件不存在: " + backupFile.getAbsolutePath());
-        }
-
-        plugin.getLogger().warning("========== 开始恢复备份 ==========");
-        plugin.getLogger().warning("备份文件: " + backupName);
-        plugin.getLogger().warning("警告: 此操作将覆盖现有数据!");
-        plugin.getLogger().warning("=====================================");
-
-        // 备份当前数据
-        createBackup("pre-restore-" + System.currentTimeMillis());
-
-        // 解压备份文件
-        File dataFolder = plugin.getDataFolder();
-        unzipDirectory(backupFile, dataFolder);
-
-        plugin.getLogger().info("备份恢复完成!");
-    }
-
-    /**
-     * 列出所有备份
-     */
-    public File[] listBackups() {
-        File[] backups = backupDir.listFiles((dir, name) -> name.endsWith(".zip"));
-        if (backups != null) {
-            Arrays.sort(backups, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-        }
-        return backups;
-    }
-
-    /**
-     * 删除备份
-     */
-    public boolean deleteBackup(String backupName) {
-        File backupFile = new File(backupDir, backupName + ".zip");
-        if (backupFile.exists() && backupFile.delete()) {
-            plugin.getLogger().info("已删除备份: " + backupName);
-            return true;
-        }
-        return false;
-    }
-
-    /**
-     * 压缩目录
-     */
-    private void zipDirectory(File sourceDir, File zipFile) throws IOException {
-        try (FileOutputStream fos = new FileOutputStream(zipFile);
-             ZipOutputStream zos = new ZipOutputStream(fos)) {
-            zipDirectoryRecursive(sourceDir, sourceDir.getName(), zos);
-        }
-    }
-
-    private void zipDirectoryRecursive(File file, String fileName, ZipOutputStream zos) throws IOException {
-        if (file.isDirectory()) {
-            File[] files = file.listFiles();
-            if (files != null) {
-                for (File f : files) {
-                    if (!f.getName().equals("backups")) { // 不备份备份文件夹
-                        zipDirectoryRecursive(f, fileName + "/" + f.getName(), zos);
-                    }
+                List<Row> rows = read(file, player); // 先完整读出，文件损坏时不会只恢复一半
+                if (rows.isEmpty()) {
+                    throw new FileNotFoundException(player == null ? "备份里没有玩家数据" : "备份里没有玩家 " + player);
                 }
-            }
-        } else {
-            ZipEntry zipEntry = new ZipEntry(fileName);
-            zos.putNextEntry(zipEntry);
-            try (FileInputStream fis = new FileInputStream(file)) {
-                byte[] buffer = new byte[1024];
-                int length;
-                while ((length = fis.read(buffer)) > 0) {
-                    zos.write(buffer, 0, length);
-                }
-            }
-            zos.closeEntry();
-        }
-    }
-
-    /**
-     * 解压目录
-     */
-    private void unzipDirectory(File zipFile, File destDir) throws IOException {
-        try (ZipInputStream zis = new ZipInputStream(new FileInputStream(zipFile))) {
-            ZipEntry entry;
-            while ((entry = zis.getNextEntry()) != null) {
-                File file = new File(destDir, entry.getName());
-                if (entry.isDirectory()) {
-                    file.mkdirs();
-                } else {
-                    file.getParentFile().mkdirs();
-                    try (FileOutputStream fos = new FileOutputStream(file)) {
-                        byte[] buffer = new byte[1024];
-                        int length;
-                        while ((length = zis.read(buffer)) > 0) {
-                            fos.write(buffer, 0, length);
+                String before = "before-restore-" + timestamp();
+                export(before);
+                String restoreId = UUID.randomUUID().toString();
+                try (Connection connection = plugin.getDatabaseManager().openConnection()) {
+                    connection.setAutoCommit(false);
+                    int count = 0;
+                    for (Row row : rows) {
+                        plugin.getDatabaseManager().queueRestore(connection, row.uuid, row.name, row.data, restoreId);
+                        if (++count % 100 == 0) {
+                            connection.commit(); // 分批提交，不长时间占用锁
                         }
                     }
+                    connection.commit();
                 }
+                finish(callback, rows.size() + " 名玩家，恢复前的数据保存在 " + before, null);
+            } catch (Exception e) {
+                finish(callback, null, e);
+            }
+        }));
+    }
+
+    private void export(String name) throws Exception {
+        Path target = file(name);
+        if (Files.exists(target)) {
+            throw new IOException("已有同名备份 " + name);
+        }
+        Files.createDirectories(folder);
+        Path temporary = folder.resolve(name + ".tmp");
+        try {
+            try (Connection connection = plugin.getDatabaseManager().openConnection();
+                 ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(temporary))) {
+                plugin.getDatabaseManager().readAll(connection, (uuid, player, data) -> put(zip, uuid, player, data));
+            }
+            Files.move(temporary, target); // 写完整才改名，中途断电不会留下看似可用的备份
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    /** 把一名玩家的数据单独存成备份，返回备份名。 */
+    public synchronized String writeSingle(String prefix, UUID uuid, String player, byte[] data) throws IOException {
+        Files.createDirectories(folder);
+        String name = prefix.replaceAll("[^\\p{L}\\p{N}_-]", "_") + "-" + timestamp();
+        for (int i = 2; Files.exists(file(name)); i++) {
+            name = name.replaceAll("_\\d+$", "") + "_" + i;
+        }
+        Path temporary = folder.resolve(name + ".tmp");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(temporary))) {
+            put(zip, uuid, player, data);
+        }
+        Files.move(temporary, file(name), StandardCopyOption.ATOMIC_MOVE);
+        return name;
+    }
+
+    private static final class Row {
+        UUID uuid;
+        String name;
+        byte[] data;
+    }
+
+    private static void put(ZipOutputStream zip, UUID uuid, String player, byte[] data) throws IOException {
+        zip.putNextEntry(new ZipEntry(uuid.toString()));
+        DataOutputStream out = new DataOutputStream(zip);
+        out.writeUTF(player);
+        out.write(data);
+        out.flush();
+        zip.closeEntry();
+    }
+
+    private static List<Row> read(Path file, String player) throws IOException {
+        List<Row> rows = new ArrayList<>();
+        try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(file))) {
+            for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
+                Row row = new Row();
+                try {
+                    row.uuid = UUID.fromString(entry.getName());
+                } catch (IllegalArgumentException e) {
+                    throw new IOException("这不是 2.1.0 及以上版本创建的备份");
+                }
+                DataInputStream in = new DataInputStream(zip);
+                row.name = in.readUTF();
+                if (player != null && !player.equalsIgnoreCase(row.name) && !player.equalsIgnoreCase(entry.getName())) {
+                    continue;
+                }
+                ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                byte[] chunk = new byte[8192];
+                for (int n; (n = in.read(chunk)) > 0; ) {
+                    buffer.write(chunk, 0, n);
+                }
+                row.data = buffer.toByteArray();
+                rows.add(row);
+            }
+        }
+        return rows;
+    }
+
+    public File[] listBackups() {
+        File[] files = folder.toFile().listFiles((dir, name) -> name.endsWith(".zip"));
+        if (files == null) {
+            return new File[0];
+        }
+        Arrays.sort(files, Comparator.comparingLong(File::lastModified).reversed());
+        return files;
+    }
+
+    /** 只清理自动备份。 */
+    private void clean() {
+        int keep = Math.max(1, plugin.getConfig().getInt("backup.max-backups", 10));
+        int seen = 0;
+        for (File file : listBackups()) {
+            if (file.getName().startsWith(AUTO) && ++seen > keep && !file.delete()) {
+                plugin.getLogger().warning("无法删除旧备份 " + file);
             }
         }
     }
 
-    /**
-     * 清理过多的备份
-     */
-    private void cleanOldBackups() {
-        File[] backups = listBackups();
-        if (backups != null && backups.length > maxBackups) {
-            for (int i = maxBackups; i < backups.length; i++) {
-                if (backups[i].delete()) {
-                    plugin.getLogger().info("已删除旧备份: " + backups[i].getName());
-                }
-            }
+    public static boolean isValidName(String name) {
+        return name.matches("[\\p{L}\\p{N}_-]{1,64}");
+    }
+
+    private Path file(String name) {
+        return folder.resolve(name + ".zip");
+    }
+
+    public static String timestamp() {
+        return new SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date());
+    }
+
+    private void finish(Callback callback, String result, Exception error) {
+        if (plugin.isEnabled()) {
+            Bukkit.getScheduler().runTask(plugin, () -> callback.done(result, error));
         }
     }
 
-    /**
-     * 格式化文件大小
-     */
-    private String formatFileSize(long size) {
-        if (size <= 0) return "0 B";
-        final String[] units = new String[]{"B", "KB", "MB", "GB", "TB"};
-        int digitGroups = (int) (Math.log10(size) / Math.log10(1024));
-        return String.format("%.2f %s", size / Math.pow(1024, digitGroups), units[digitGroups]);
-    }
-
-    /**
-     * 关闭管理器
-     */
     public void shutdown() {
-        if (backupTimer != null) {
-            backupTimer.cancel();
-            plugin.getLogger().info("备份任务已停止");
+        if (timer != null) {
+            timer.cancel();
+        }
+        worker.shutdown();
+        try {
+            if (!worker.awaitTermination(60, TimeUnit.SECONDS)) {
+                plugin.getLogger().warning("备份没有在 60 秒内完成，已中止");
+                worker.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 }

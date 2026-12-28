@@ -1,178 +1,164 @@
 package com.Jinkra.ServerSync.Command;
 
-import org.bukkit.command.Command;
-import org.bukkit.command.CommandExecutor;
-import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
+import com.Jinkra.ServerSync.Backup.BackupManager;
 import com.Jinkra.ServerSync.ServerSync;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabExecutor;
+
 import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Date;
+import java.util.List;
 
 /**
- * 命令处理器
+ * /servicesync 命令
  */
-public class ServerSyncCommand implements CommandExecutor {
+public class ServerSyncCommand implements TabExecutor {
 
-    private ServerSync plugin;
+    private static final int LIST_LIMIT = 20;
+
+    private final ServerSync plugin;
 
     public ServerSyncCommand(ServerSync plugin) {
         this.plugin = plugin;
     }
 
     @Override
-    public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
-        if (args.length == 0) {
-            showHelp(sender);
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        String sub = args.length == 0 ? "help" : args[0].toLowerCase();
+        if (sub.equals("help")) {
+            help(sender);
             return true;
         }
-
-        String subCommand = args[0].toLowerCase();
-
-        switch (subCommand) {
+        if (sub.equals("status")) {
+            status(sender);
+            return true;
+        }
+        if (!sender.hasPermission("ServiceSync.admin")) {
+            sender.sendMessage("§c你没有权限执行此命令");
+            return true;
+        }
+        switch (sub) {
             case "backup":
-                handleBackup(sender, args);
-                break;
-            case "restore":
-                handleRestore(sender, args);
+                backup(sender, args);
                 break;
             case "backups":
-                handleListBackups(sender);
+                backups(sender);
+                break;
+            case "restore":
+                restore(sender, args);
                 break;
             case "sync":
-                handleSync(sender, args);
-                break;
-            case "status":
-                handleStatus(sender);
+                int count = plugin.getSyncManager().saveAll();
+                plugin.getSyncManager().afterPendingWrites(() -> sender.sendMessage("§a已保存本服 " + count + " 名在线玩家的数据"));
                 break;
             case "reload":
-                handleReload(sender);
-                break;
-            case "help":
-                showHelp(sender);
+                plugin.reload();
+                sender.sendMessage("§a配置已重新加载。数据库和 server-name 的改动需要重启服务器。");
                 break;
             default:
-                sender.sendMessage("§c未知命令: " + subCommand + "。使用 /servicesync help 查看帮助");
+                sender.sendMessage("§c未知命令: " + sub + "，使用 /servicesync help 查看帮助");
         }
-
         return true;
     }
 
-    private void handleBackup(CommandSender sender, String[] args) {
-        if (!sender.hasPermission("ServerSync.admin")) {
-            sender.sendMessage("§c您没有权限执行此命令");
+    private void backup(CommandSender sender, String[] args) {
+        String name = args.length > 1 ? args[1] : "manual-" + BackupManager.timestamp();
+        if (!BackupManager.isValidName(name)) {
+            sender.sendMessage("§c备份名只能包含文字、数字、下划线和短横线，最长 64 个字符");
             return;
         }
-
-        String backupName = args.length > 1 ? args[1] : "manual-" + System.currentTimeMillis();
-
-        sender.sendMessage("§6正在创建备份: " + backupName);
-
-        try {
-            String path = plugin.getBackupManager().createBackup(backupName);
-            sender.sendMessage("§a备份成功！路径: " + path);
-        } catch (Exception e) {
-            sender.sendMessage("§c备份失败: " + e.getMessage());
-            e.printStackTrace();
-        }
+        sender.sendMessage("§6正在创建备份 " + name + " …");
+        plugin.getBackupManager().create(name, (result, error) ->
+                sender.sendMessage(error == null ? "§a备份完成: " + result : "§c备份失败: " + error.getMessage()));
     }
 
-    private void handleRestore(CommandSender sender, String[] args) {
-        if (!sender.hasPermission("ServerSync.admin")) {
-            sender.sendMessage("§c您没有权限执行此命令");
-            return;
-        }
-
+    private void restore(CommandSender sender, String[] args) {
         if (args.length < 2) {
-            sender.sendMessage("§c用法: /serversync restore <备份名>");
+            sender.sendMessage("§c用法: /servicesync restore <备份名> [玩家]");
             return;
         }
-
-        String backupName = args[1];
-        sender.sendMessage("§6警告: 即将恢复备份 " + backupName);
-        sender.sendMessage("§c此操作将覆盖现有数据！");
-
-        try {
-            plugin.getBackupManager().restoreBackup(backupName);
-            sender.sendMessage("§a备份已恢复!");
-        } catch (Exception e) {
-            sender.sendMessage("§c恢复失败: " + e.getMessage());
-            e.printStackTrace();
+        String name = args[1].endsWith(".zip") ? args[1].substring(0, args[1].length() - 4) : args[1];
+        if (!BackupManager.isValidName(name)) {
+            sender.sendMessage("§c备份名不正确，使用 /servicesync backups 查看");
+            return;
         }
+        String player = args.length > 2 ? args[2] : null;
+        sender.sendMessage("§6正在恢复 " + name + " …");
+        plugin.getBackupManager().restore(name, player, (result, error) -> {
+            if (error == null) {
+                sender.sendMessage("§a已恢复 " + result);
+                sender.sendMessage("§a在线玩家几秒内生效，离线玩家下次进服时生效。");
+            } else {
+                sender.sendMessage("§c恢复失败: " + error.getMessage());
+            }
+        });
     }
 
-    private void handleListBackups(CommandSender sender) {
-        if (!sender.hasPermission("ServerSync.admin")) {
-            sender.sendMessage("§c您没有权限执行此命令");
-            return;
-        }
-
-        File[] backups = plugin.getBackupManager().listBackups();
-
-        if (backups == null || backups.length == 0) {
+    private void backups(CommandSender sender) {
+        File[] files = plugin.getBackupManager().listBackups();
+        if (files.length == 0) {
             sender.sendMessage("§6没有可用的备份");
             return;
         }
-
-        sender.sendMessage("§6========== 备份列表 ==========");
-        for (File backup : backups) {
-            String size = formatFileSize(backup.length());
-            String date = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss")
-                    .format(new java.util.Date(backup.lastModified()));
-            sender.sendMessage("§a• " + backup.getName() + " (§e" + size + "§a) - " + date);
+        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+        sender.sendMessage("§6===== 备份列表（共 " + files.length + " 个，新的在前） =====");
+        for (int i = 0; i < Math.min(files.length, LIST_LIMIT); i++) {
+            sender.sendMessage("§a" + baseName(files[i]) + " §7" + (files[i].length() + 1023) / 1024 + " KB，"
+                    + format.format(new Date(files[i].lastModified())));
         }
-        sender.sendMessage("§6================================");
-    }
-
-    private void handleSync(CommandSender sender, String[] args) {
-        if (!sender.hasPermission("ServerSync.admin")) {
-            sender.sendMessage("§c您没有权限执行此命令");
-            return;
+        if (files.length > LIST_LIMIT) {
+            sender.sendMessage("§7更早的备份在 plugins/" + plugin.getName() + "/backups/");
         }
-
-        sender.sendMessage("§6正在同步跨服数据...");
-        sender.sendMessage("§a同步完成！");
     }
 
-    private void handleStatus(CommandSender sender) {
-        sender.sendMessage("§6========== Jinkra-ServiceSyncEnhanced 状态 ==========");
-        sender.sendMessage("§a插件版本: " + plugin.getDescription().getVersion());
-        sender.sendMessage("§a开发者: Jinkra");
-        sender.sendMessage("§a数据库类型: " + plugin.getConfig().getString("database.type", "SQLite"));
-        sender.sendMessage("§a备份状态: " + (plugin.getConfig().getBoolean("backup.enabled", true) ? "§a启用" : "§c禁用"));
-
-        File[] backups = plugin.getBackupManager().listBackups();
-        sender.sendMessage("§a备份数量: " + (backups != null ? backups.length : 0));
-
-        sender.sendMessage("§a=========================================");
+    private void status(CommandSender sender) {
+        sender.sendMessage("§6===== " + plugin.getName() + " =====");
+        sender.sendMessage("§a版本: §f" + plugin.getDescription().getVersion());
+        sender.sendMessage("§a子服: §f" + plugin.getServerName());
+        sender.sendMessage("§a数据库: §f" + plugin.getDatabaseManager().describe());
+        sender.sendMessage("§a自动备份: §f" + (plugin.getConfig().getBoolean("backup.enabled", true) ? "启用" : "关闭"));
+        sender.sendMessage("§a本服备份数: §f" + plugin.getBackupManager().listBackups().length);
     }
 
-    private void handleReload(CommandSender sender) {
-        if (!sender.hasPermission("ServerSync.admin")) {
-            sender.sendMessage("§c您没有权限执行此命令");
-            return;
+    private void help(CommandSender sender) {
+        sender.sendMessage("§6===== " + plugin.getName() + " 帮助 =====");
+        sender.sendMessage("§a/servicesync status §7- 查看插件状态");
+        if (sender.hasPermission("ServiceSync.admin")) {
+            sender.sendMessage("§a/servicesync sync §7- 立即保存本服在线玩家");
+            sender.sendMessage("§a/servicesync backup [名称] §7- 创建备份");
+            sender.sendMessage("§a/servicesync backups §7- 列出备份");
+            sender.sendMessage("§a/servicesync restore <备份名> [玩家] §7- 恢复全部玩家或一名玩家");
+            sender.sendMessage("§a/servicesync reload §7- 重新加载配置");
         }
-
-        sender.sendMessage("§6正在重新加载配置...");
-        plugin.reloadConfig();
-        sender.sendMessage("§a配置已重新加载！");
+        sender.sendMessage("§7/ss 是 /servicesync 的别名");
     }
 
-    private void showHelp(CommandSender sender) {
-        sender.sendMessage("§6========== Jinkra-ServiceSyncEnhanced 帮助 ==========");
-        sender.sendMessage("§a/servicesync backup [名称] §6- 创建备份");
-        sender.sendMessage("§a/servicesync backups §6- 列出所有备份");
-        sender.sendMessage("§a/servicesync restore <名称> §6- 恢复备份");
-        sender.sendMessage("§a/servicesync sync §6- 同步跨服数据");
-        sender.sendMessage("§a/servicesync status §6- 查看插件状态");
-        sender.sendMessage("§a/servicesync reload §6- 重新加载配置");
-        sender.sendMessage("§a/servicesync help §6- 显示此帮助");
-        sender.sendMessage("§a/ss §6- /servicesync 的别名");
-        sender.sendMessage("§a=========================================");
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command command, String label, String[] args) {
+        List<String> options = new ArrayList<>();
+        boolean admin = sender.hasPermission("ServiceSync.admin");
+        if (args.length == 1) {
+            options.addAll(admin
+                    ? Arrays.asList("status", "sync", "backup", "backups", "restore", "reload", "help")
+                    : Arrays.asList("status", "help"));
+        } else if (args.length == 2 && admin && args[0].equalsIgnoreCase("restore")) {
+            for (File file : plugin.getBackupManager().listBackups()) {
+                options.add(baseName(file));
+            }
+        } else if (args.length == 3 && admin && args[0].equalsIgnoreCase("restore")) {
+            return null; // 玩家名
+        }
+        String typed = args[args.length - 1].toLowerCase();
+        options.removeIf(option -> !option.toLowerCase().startsWith(typed));
+        return options.isEmpty() ? Collections.emptyList() : options;
     }
 
-    private String formatFileSize(long size) {
-        if (size <= 0) return "0 B";
-        final String[] units = new String[]{"B", "KB", "MB", "GB", "TB"};
-        int digitGroups = (int) (Math.log10(size) / Math.log10(1024));
-        return String.format("%.2f %s", size / Math.pow(1024, digitGroups), units[digitGroups]);
+    private static String baseName(File file) {
+        return file.getName().substring(0, file.getName().length() - 4);
     }
 }

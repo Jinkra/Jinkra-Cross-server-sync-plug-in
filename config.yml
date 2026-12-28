@@ -1,51 +1,55 @@
-# ServerSync 增强版配置文件
-# 开发者: Jinkra
-# 版本: 2.0.0
+# Jinkra-ServiceSyncEnhanced 配置文件
+# 所有子服要连接同一个数据库才能同步。
 
-# 数据库配置
+# 这台子服的名字，只用于日志和提示。留空时使用服务器端口。
+server-name: ''
+
+# 数据库配置（修改后需要重启服务器）
 database:
-  # 数据库类型: mysql, sqlite, mongodb
+  # mysql：正式跨服使用，MariaDB 也选这个
+  # sqlite：不用搭数据库，只适合单个服务器，或同一台电脑上的几个子服
   type: sqlite
 
-  # MySQL 配置 (当 type 为 mysql 时)
+  # SQLite 文件。同一台电脑上的几个子服要同步时，填同一个绝对路径
+  file: serversync.db
+
+  # MySQL 连接信息
   host: localhost
   port: 3306
   name: serversync
   user: root
   password: ""
+  # 附加连接参数，数据库在其他机器上时建议改成 useSSL=true
+  options: "useSSL=false"
+
+# 同步内容。各子服设置可以不同：关闭的项目不会改动数据库里已有的内容
+sync:
+  # 在线玩家的定时保存间隔（秒）。切服和退出时总会立即保存
+  interval: 30
+  # 背包、盔甲、副手
+  inventory: true
+  ender-chest: true
+  experience: true
+  # 血量、饱食度
+  health: true
+  potion-effects: true
+  game-mode: false
+  # Vault 经济余额。经济插件自己已经共用数据库时不要打开
+  economy: false
+  # PlayerPoints 点数。PlayerPoints 自己已经共用数据库时不要打开
+  points: false
+  # 数据加载完成前仍允许使用的命令（给登录插件用）
+  allowed-commands: [login, l, register, reg]
 
 # 备份配置
 backup:
-  # 是否启用自动备份
+  # 是否启用自动备份。多个子服共用数据库时，只开一台就够
   enabled: true
-
-  # 备份间隔 (分钟)
+  # 备份间隔（分钟）
   interval: 60
-
-  # 保留最多备份数量
+  # 最多保留几个自动备份。手动备份和恢复前的备份不会被清理
   max-backups: 10
 
-  # 是否记录备份到数据库
-  log-to-database: true
-
-# 跨服同步配置
-sync:
-  # 是否启用 Bungee 跨服同步
-  enabled: true
-
-  # 同步间隔 (秒)
-  interval: 30
-
-  # Bungee 服务器加密密钥
-  encryption-key: "change-me-in-production"
-
-# 日志配置
 logging:
-  # 日志级别: FINE, INFO, WARNING, SEVERE
-  level: INFO
-
-  # 是否记录所有玩家操作
-  log-player-actions: true
-
-# 版本信息 (不要修改)
-version: 2.0.0
+  # 在控制台记录每次读取和保存
+  log-player-actions: false

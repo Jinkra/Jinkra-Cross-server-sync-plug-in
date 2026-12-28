@@ -1,7 +1,8 @@
 name: Jinkra-ServiceSyncEnhanced
 main: com.Jinkra.ServerSync.ServerSync
-version: 2.0.0
-description: Enhanced Cross-Server Synchronization Plugin
+version: ${project.version}
+api-version: '1.16'
+description: 跨服玩家数据同步与备份
 author: Jinkra
 load: POSTWORLD
 

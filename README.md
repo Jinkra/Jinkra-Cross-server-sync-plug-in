@@ -1,292 +1,131 @@
 # Jinkra-ServiceSyncEnhanced
 
-[![Version](https://img.shields.io/badge/Version-2.0.0-blue.svg)](https://github.com)
-[![Java](https://img.shields.io/badge/Java-8%2B-orange.svg)](https://www.java.com)
-[![Bukkit](https://img.shields.io/badge/Bukkit-1.8%2B-green.svg)](https://bukkit.org)
-[![License](https://img.shields.io/badge/License-Jinkra%202025-lightgrey.svg)](http://jinkra.slatt.cn)
+让多个子服共用同一份玩家数据，并提供备份和恢复。支持 BungeeCord 和 Velocity，插件只装在子服上，代理端不用装。
 
-**开发者**: Jinkra
-**版本**: 2.0.0
-**类型**: Enhanced Cross-Server Synchronization Plugin
+## 同步哪些内容
 
----
+| 内容 | 默认 |
+|---|---|
+| 背包、盔甲、副手 | 开 |
+| 末影箱 | 开 |
+| 经验 | 开 |
+| 血量、饱食度 | 开 |
+| 药水效果 | 开 |
+| 游戏模式 | 关 |
+| Vault 经济余额 | 关 |
+| PlayerPoints 点数 | 关 |
 
-## 快速导航
+不同步位置、进度（成就）、统计和权限。权限请用 LuckPerms 自带的数据库共享。
 
-| 文档 | 描述 |
-|------|------|
-|  [快速开始](./QUICK_START.txt) | 5分钟快速上手指南 |
-|  [项目总结](./FINAL_SUMMARY.txt) | 项目完整总结 |
-|  [开始使用](./START_HERE.txt) | 新用户入门指南 |
-
----
-
-## 新增功能
-
-### 1. 数据库支持 
-- **MySQL** - 生产级数据库支持
-- **SQLite** - 默认本地数据库（无需配置）
-- **MongoDB** - NoSQL 支持（可选）
-
-所有玩家数据都通过结构化的数据库存储，支持多样化的查询和分析。
-
-### 2. 自动备份系统 
-- **自动备份** - 按可配置的时间间隔自动备份
-- **手动备份** - 随时通过命令创建备份
-- **快速恢复** - 一键恢复到任何备份点
-- **备份管理** - 自动清理旧备份，保持磁盘空间
-
-### 3. 增强的监控和日志
-- 详细的同步日志记录
-- 玩家操作审计追踪
-- 备份历史记录
+经济或点数插件自己已经共用一个数据库时，不要再打开这里的开关。
 
 ## 安装
 
-### 前置要求
-- Java 8 或更高版本
-- Bukkit/Spigot 1.19 或更高版本
-- （可选）MySQL 5.7+ 用于生产部署
+需要 Spigot 或 Paper 1.16.5 以上，推荐 Paper。所有子服最好是同一个 Minecraft 版本。
 
-### 安装步骤
-1. 下载JAR：`Jinkra-ServiceSyncEnhanced-2.0.0.jar`
-2. 将 JAR 文件放到服务器的 `plugins` 目录
-3. 重启服务器
-4. 编辑 `plugins/Jinkra-ServiceSyncEnhanced/config.yml` 进行配置
-5. 重启服务器应用配置
+1. 从 [Releases](../../releases) 下载 jar，放进**每个子服**的 `plugins/` 文件夹，启动一次后停服。
+2. 准备一个 MySQL 或 MariaDB 数据库：
 
-## 编译
-### (下载编译后jar文件可跳过此步骤)
+   ```sql
+   CREATE DATABASE serversync;
+   ```
 
-### Windows
-```batch
-compile.bat
+3. 在每个子服的 `plugins/Jinkra-ServiceSyncEnhanced/config.yml` 填同一个数据库，`server-name` 各填各的：
+
+   ```yaml
+   server-name: '生存服'
+   database:
+     type: mysql
+     host: 127.0.0.1
+     port: 3306
+     name: serversync
+     user: 用户名
+     password: "密码"
+   ```
+
+4. 启动所有子服。控制台出现“已启用，子服名: 生存服，数据库: MySQL”就可以用了。
+
+只有一个服务器、只想要备份功能时，保持默认的 `sqlite` 即可，不用改配置。几个子服在同一台电脑上时，也可以让 `database.file` 指向同一个绝对路径来同步。
+
+### 已经开了一段时间的服务器
+
+每名玩家以装好插件后**第一次进入的子服**的数据为准。他再进入其他子服时，那里原有的物品会被替换，替换前会自动存成名为 `first-玩家名-时间` 的备份。需要找回时执行：
+
 ```
-
-### Linux/macOS
-```bash
-chmod +x compile.sh
-./compile.sh
-```
-
-### 需要的库
-- Spigot API 1.19+
-- MySQL JDBC Driver (用于 MySQL 支持)
-- SQLite JDBC Driver (已包含在大多数系统)
-
-## 配置
-
-### config.yml 示例
-
-```yaml
-# 数据库配置
-database:
-  type: sqlite  # mysql, sqlite, mongodb
-  host: localhost
-  port: 3306
-  name: serversync
-  user: root
-  password: ""
-
-# 备份配置
-backup:
-  enabled: true
-  interval: 60  # 分钟
-  max-backups: 10
-  log-to-database: true
+/ss restore first-玩家名-时间
 ```
 
 ## 命令
 
-### 管理员命令
+`/ss` 是 `/servicesync` 的别名。
 
-| 命令 | 说明 | 权限 |
-|------|------|------|
-| `/servicesync backup [名称]` | 创建备份 | admin |
-| `/servicesync backups` | 列出所有备份 | admin |
-| `/servicesync restore <名称>` | 恢复备份 | admin |
-| `/servicesync sync` | 手动触发跨服同步 | admin |
-| `/servicesync reload` | 重新加载配置 | admin |
-| `/servicesync status` | 查看插件状态 | 所有人 |
-| `/servicesync help` | 显示帮助 | 所有人 |
-| `/ss` | /servicesync 的别名 | 所有人 |
+| 命令 | 作用 | 权限 |
+|---|---|---|
+| `/ss status` | 查看插件状态 | 所有人 |
+| `/ss sync` | 立即保存本服在线玩家 | `ServiceSync.admin` |
+| `/ss backup [名称]` | 创建备份 | `ServiceSync.admin` |
+| `/ss backups` | 列出备份 | `ServiceSync.admin` |
+| `/ss restore <备份名>` | 恢复备份里的全部玩家 | `ServiceSync.admin` |
+| `/ss restore <备份名> <玩家>` | 只恢复一名玩家 | `ServiceSync.admin` |
+| `/ss reload` | 重新加载配置 | `ServiceSync.admin` |
 
-### 权限
+`ServiceSync.admin` 默认 OP 拥有。
 
-- `ServiceSync.*` - 所有权限（OP 默认）
-- `ServiceSync.admin` - 管理员权限（OP 默认）
+## 备份与恢复
 
-## 功能详解
+- 备份包含数据库里**所有玩家**的数据，存放在执行备份的那台子服的 `plugins/Jinkra-ServiceSyncEnhanced/backups/`。
+- 其他子服的在线玩家按最近一次定时保存的数据备份，最多相差 `sync.interval` 秒。
+- 恢复会自动对所有子服生效：在线玩家几秒内生效，离线玩家下次进服时生效。
+- 每次恢复前会自动备份当前数据，名字以 `before-restore-` 开头，恢复错了可以再恢复回来。
+- 自动清理只删除自动备份，不会删手动备份。
+- 多个子服共用数据库时，自动备份只开一台就够。
 
-### 1. 跨服玩家数据同步
-通过 BungeeCord 网络，自动在多个服务器间同步：
-- 玩家经济数据
-- 玩家权限信息
-- 玩家点数（通过 PlayerPoints 插件）
-- 自定义数据
+## 怎样防止丢物品和刷物品
 
-### 2. 数据备份
-所有玩家数据自动备份到 `plugins/ServerSync/backups/`
-- 按时间戳压缩存储
-- 支持手动和自动备份
-- 自动清理过期备份
+- 同一时间只有一个子服能使用一名玩家的数据。切服时，新子服会等旧子服保存完再加载。
+- 加载完成前玩家不能移动、捡丢物品、打开容器或使用命令，通常不到一秒。登录插件的命令可以在 `sync.allowed-commands` 里放行。
+- 子服崩溃后，约 30 秒内其他子服会接管，数据回到最近一次定时保存。
+- 数据库中断时，新玩家不能进服；已退出玩家的数据先存到本地，恢复后自动补写。
+- 物品无法识别时（例如新版本的物品进入旧版本子服），玩家会被请出，数据库里的数据不变。
 
-### 3. 加密通信
-服务器间通信使用加密密钥保护，防止数据泄露
+## 常见问题
 
-### 4. 自定义扩展
-代码结构清晰，易于扩展：
-- 添加新的数据库驱动
-- 自定义同步逻辑
-- 集成更多第三方插件
+**提示“你的数据仍在子服某某使用”**
 
-## 项目结构
+同一个账号还在另一个子服，或那个子服刚刚崩溃。等 30 秒再进。
 
-```
-ServerSync_Enhanced/
-├── src/
-│   └── com/Jinkra/ServerSync/
-│       ├── ServerSync.java           (主类)
-│       ├── Backup/
-│       │   └── BackupManager.java    (备份管理)
-│       ├── Database/
-│       │   └── DatabaseManager.java  (数据库管理)
-│       ├── Command/
-│       │   └── ServerSyncCommand.java (命令处理)
-│       ├── Listener/
-│       │   └── PlayerListener.java   (事件监听)
-│       ├── Bungee/
-│       │   └── BungeeAssociation.java (跨服管理)
-│       └── (其他模块...)
-├── plugin.yml                        (插件配置)
-├── config.yml                        (默认配置)
-├── compile.bat                       (Windows 编译)
-├── compile.sh                        (Linux/macOS 编译)
-└── lib/                              (依赖库)
+**控制台提示无法连接数据库，玩家进不来**
+
+这是有意的保护，避免没有同步的进度之后被覆盖。检查 `config.yml` 的数据库信息，然后重启服务器。
+
+**出现名为 `conflict-` 的备份**
+
+说明数据库长时间中断后，某名玩家的数据已被其他子服接管，旧数据没有写入，另存成了备份。确认需要时再恢复。
+
+## 构建
+
+需要 JDK 8 或更高版本和 Maven：
+
+```bash
+mvn package
 ```
 
-## 数据库表结构
+成品在 `target/Jinkra-ServiceSyncEnhanced-<版本>.jar`。
 
-### player_data
-存储玩家数据
-```sql
-CREATE TABLE player_data (
-  uuid VARCHAR(36) PRIMARY KEY,
-  name VARCHAR(16),
-  money DOUBLE,
-  points INT,
-  last_server VARCHAR(255),
-  last_login BIGINT,
-  data JSON,
-  created_at TIMESTAMP,
-  updated_at TIMESTAMP
-);
-```
+## 更新日志
 
-### backup_records
-存储备份历史
-```sql
-CREATE TABLE backup_records (
-  id INT PRIMARY KEY AUTO_INCREMENT,
-  backup_time BIGLONG,
-  backup_type VARCHAR(50),
-  file_path VARCHAR(500),
-  size LONG,
-  description TEXT,
-  created_at TIMESTAMP
-);
-```
+### 2.1.0
 
-### sync_logs
-存储同步操作日志
-```sql
-CREATE TABLE sync_logs (
-  id INT PRIMARY KEY AUTO_INCREMENT,
-  player_uuid VARCHAR(36),
-  action VARCHAR(100),
-  source_server VARCHAR(100),
-  target_server VARCHAR(100),
-  data TEXT,
-  timestamp BIGLONG,
-  created_at TIMESTAMP
-);
-```
+- 修复插件启用时报错、无法运行的问题。
+- 实现玩家数据的跨服同步，加入防重复加载和防覆盖的保护。
+- 重做备份和恢复：现在备份的是玩家数据，支持只恢复一名玩家。
+- 权限名统一为 `ServiceSync.admin`。
+- 移除没有实现的 MongoDB 选项和“加密密钥”。数据库在其他机器上时，请在 `database.options` 里启用 SSL。
 
-## 故障排除
+### 2.0.0
 
-### 问题：无法连接数据库
-- 检查数据库连接信息
-- 确认数据库服务正在运行
-- 检查防火墙设置
+- 初始版本。
 
-### 问题：备份失败
-- 检查磁盘空间
-- 确认插件有写入权限
-- 查看服务器日志了解详细错误
+## 说明
 
-### 问题：同步不工作
-- 确认 BungeeCord 连接正确
-- 检查所有服务器配置一致
-- 验证加密密钥相同
-
-## 开发日志
-
-### v2.0.0 (2025-06-26)
-✨ **初始发布 - 增强版**
-- 完全重写，改为由 Jinkra 开发
-- 新增数据库支持 (MySQL/SQLite/MongoDB)
-- 新增自动备份系统
-- 改进的命令系统
-- 详细的日志记录
-- 数据库表自动创建
-
-## 许可证
-
-本项目由 Jinkra 开发。
-
-## 联系方式
-
-**开发者**: Jinkra
-**网站**: http://jinkra.slatt.cn
-
----
-
-## 📁 项目文件结构
-
-```
-Jinkra-ServiceSyncEnhanced/
-│
-├── 📄 README.md                      (本文件 - 主要文档)
-├── 📄 QUICK_START.txt                (快速开始指南)
-├── 📄 BUILD.md                       (编译和构建指南)
-├── 📄 START_HERE.txt                 (新手入门指南)
-├── 📄 MANIFEST.txt                   (完整的文件清单)
-├── 📄 FINAL_SUMMARY.txt              (项目总结)
-│
-├── plugin.yml                        (插件配置文件)
-├── config.yml                        (默认配置模板)
-├── pom.xml                           (Maven 构建配置)
-│
-├── compile.bat                       (Windows 编译脚本)
-├── compile.sh                        (Linux/macOS 编译脚本)
-│
-└── src/                              (源代码目录)
-    └── com/Jinkra/ServerSync/
-        ├── ServerSync.java           (主插件类)
-        ├── Database/                 (数据库管理)
-        ├── Backup/                   (备份系统)
-        ├── Command/                  (命令处理)
-        ├── Listener/                 (事件监听)
-        └── Bungee/                   (跨服通信)
-```
-
----
-
-## 🔗 相关文档
-
-- **快速开始**: 第一次使用？查看 [QUICK_START.txt](./QUICK_START.txt)
-- **编译问题**: 遇到编译问题？查看 [BUILD.md](./BUILD.md)
-- **开始指南**: 从这里开始查看 [START_HERE.txt](./START_HERE.txt)
-- **项目详情**: 完整项目信息在 [FINAL_SUMMARY.txt](./FINAL_SUMMARY.txt)
-
----
+由 Jinkra 开发。加载锁和进服冻结的思路参考了 [HuskSync](https://github.com/WiIIiam278/HuskSync)，没有使用它的代码。
